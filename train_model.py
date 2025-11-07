@@ -11,7 +11,7 @@ from sklearn.preprocessing import StandardScaler
 import matplotlib.pyplot as plt
 import math
 
-# ========== PATHS ==========
+
 BASE_DIR = Path(__file__).resolve().parent
 TRAIN_TRANSCRIPTS = BASE_DIR / "train_transcripts.csv"
 TEST_TRANSCRIPTS = BASE_DIR / "test_transcripts.csv"
@@ -22,49 +22,41 @@ test_df = pd.read_csv(CSV_DIR / "test.csv")
 train_texts = pd.read_csv(TRAIN_TRANSCRIPTS)
 test_texts = pd.read_csv(TEST_TRANSCRIPTS)
 
-# Merge transcripts with CSVs
 train = train_df.merge(train_texts, on="filename", how="left")
 test = test_df.merge(test_texts, on="filename", how="left")
 
-print("✅ Train merged:", train.shape)
-print("✅ Test merged:", test.shape)
+print("Train merged:", train.shape)
+print("Test merged:", test.shape)
 
-# ========== LOAD NLP MODELS ==========
-print("🔤 Loading LanguageTool and SpaCy...")
+print("Loading LanguageTool and SpaCy...")
 tool = language_tool_python.LanguageTool('en-US')
 nlp = spacy.load("en_core_web_sm")
 
-# ========== FEATURE EXTRACTION ==========
 def extract_features(text):
     if pd.isna(text) or len(text.strip()) == 0:
         return {"word_count":0, "sent_count":0, "errors":0, "error_rate":0, 
                 "avg_sent_len":0, "unique_ratio":0, "filler_count":0}
-    # Clean text
+
     text = text.strip()
     doc = nlp(text)
     
-    # Basic counts
     words = [token.text for token in doc if token.is_alpha]
     sents = list(doc.sents)
     word_count = len(words)
     sent_count = max(1, len(sents))
     avg_sent_len = word_count / sent_count
     
-    # Grammar check
     try:
         matches = tool.check(text)
         errors = len(matches)
     except:
         errors = 0
 
-    # Filler words
     filler_words = ["um", "uh", "erm", "hmm", "mm"]
     filler_count = sum(text.lower().count(w) for w in filler_words)
     
-    # Unique ratio
     unique_ratio = len(set(words)) / word_count if word_count > 0 else 0
     
-    # Error rate
     error_rate = errors / word_count if word_count > 0 else 0
     
     return {
@@ -86,13 +78,11 @@ test_features = [extract_features(t) for t in tqdm(test["transcript"], desc="Ext
 test_features = pd.DataFrame(test_features)
 test = pd.concat([test, test_features], axis=1)
 
-print("✅ Features extracted!")
+print(" Features extracted!")
 
-# ========== SAVE FOR REUSE ==========
 train.to_csv("train_features.csv", index=False)
 test.to_csv("test_features.csv", index=False)
 
-# ========== TRAIN MODEL ==========
 X = train[["word_count", "sent_count", "errors", "error_rate", "avg_sent_len", "unique_ratio", "filler_count"]]
 y = train["label"]
 
@@ -137,7 +127,6 @@ rmse_final = math.sqrt(mean_squared_error(y, oof_preds))
 print(f"\n✅ Overall Train RMSE: {rmse_final:.4f}")
 print("Fold RMSEs:", rmse_scores)
 
-# ========== PREDICT TEST ==========
 X_test = test[["word_count", "sent_count", "errors", "error_rate", "avg_sent_len", "unique_ratio", "filler_count"]]
 X_test_scaled = scaler.transform(X_test)
 
@@ -145,12 +134,10 @@ model_final = lgb.train(params, lgb.Dataset(X_scaled, label=y), num_boost_round=
 test_preds = model_final.predict(X_test_scaled)
 test_preds = np.clip(test_preds, 0, 5)
 
-# ========== SAVE SUBMISSION ==========
 submission = pd.DataFrame({"filename": test["filename"], "label": test_preds})
 submission.to_csv("submission.csv", index=False)
-print("\n📁 Saved: submission.csv")
+print("\n Saved: submission.csv")
 
-# ========== VISUALIZATIONS ==========
 plt.figure(figsize=(6,4))
 plt.hist(oof_preds, bins=20, alpha=0.7, label='Predicted')
 plt.hist(y, bins=20, alpha=0.7, label='Actual')
